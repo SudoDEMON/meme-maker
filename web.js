@@ -7,9 +7,18 @@ const { clean, required, optional, safeDecodeURIComponent } = require('./server/
 const { sourceInfo, createPreviewFrame } = require('./server/media');
 const { detectDefaultFont, serveFont } = require('./server/fonts');
 const { sendJson, sendText, readJson, handleUpload, serveStatic, serveOutputFile } = require('./server/files');
+const { listOutputs } = require('./server/outputs');
 const { startJob, terminateJob, jobs } = require('./server/jobs');
 
 async function handleRequest(req, res) {
+  // Check raw file paths before URL parsing can normalize a traversal segment.
+  const rawPath = req.url.split('?')[0];
+  if ((req.method === 'GET' || req.method === 'HEAD') &&
+      (rawPath.startsWith('/files/') || rawPath.startsWith('/download/'))) {
+    await serveOutputFile(req, res, rawPath, { attachment: rawPath.startsWith('/download/') });
+    return;
+  }
+
   const url = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`);
   const pathname = url.pathname;
 
@@ -29,6 +38,11 @@ async function handleRequest(req, res) {
         'experimental-gif-editor'
       ]
     });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/outputs') {
+    sendJson(res, 200, { items: await listOutputs() });
     return;
   }
 
@@ -156,16 +170,6 @@ async function handleRequest(req, res) {
       fileUrl: job.fileUrl,
       downloadUrl: job.downloadUrl
     });
-    return;
-  }
-
-  if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/files/')) {
-    serveOutputFile(req, res, pathname);
-    return;
-  }
-
-  if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/download/')) {
-    serveOutputFile(req, res, pathname, { attachment: true });
     return;
   }
 

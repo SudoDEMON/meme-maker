@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { REPO_ROOT } = require('./config');
+const { REPO_ROOT, OUTPUT_DIRS } = require('./config');
 
 function clean(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -247,13 +247,13 @@ function isLocalSource(value) {
 
 function defaultDirForExt(ext) {
   switch (ext) {
-    case 'gif': return 'gifs';
-    case 'mp3': return 'Audio';
-    case 'png': return 'frames';
+    case 'gif': return OUTPUT_DIRS.gif;
+    case 'mp3': return OUTPUT_DIRS.audio;
+    case 'png': return OUTPUT_DIRS.image;
     case 'mp4':
     case 'webm':
     default:
-      return 'videos';
+      return OUTPUT_DIRS.video;
   }
 }
 

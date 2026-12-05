@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { REPO_ROOT, WEB_ROOT, UPLOAD_ROOT, MAX_BODY_BYTES, MAX_UPLOAD_BYTES, MIME } = require('./config');
 const { uploadName, safeDecodeURIComponent } = require('./inputs');
+const { isOutputPath, validParts, encodedPath, resolveOutput, unavailable } = require('./outputs');
 const publicPaths = new Set();
 
 function repoRelativePath(outputPath) {
@@ -23,7 +24,7 @@ function publicUrl(prefix, outputPath) {
   if (!rel) return null;
 
   publicPaths.add(rel);
-  return `${prefix}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  return `${prefix}/${encodedPath(rel)}`;
 }
 
 function publicFileUrl(outputPath) {
@@ -163,40 +164,50 @@ function serveStatic(req, res, requestPath) {
   });
 }
 
-function serveOutputFile(req, res, requestPath, options = {}) {
+async function serveOutputFile(req, res, requestPath, options = {}) {
   const prefix = options.attachment ? '/download/' : '/files/';
-  const decoded = safeDecodeURIComponent(requestPath.slice(prefix.length));
-  if (decoded === null) {
+  const rel = safeDecodeURIComponent(requestPath.slice(prefix.length));
+  if (rel === null) {
     sendText(res, 400, 'Bad request');
     return;
   }
-  const rel = decoded.replace(/^\/+/, '');
-  const target = path.resolve(REPO_ROOT, rel);
-  const relative = path.relative(REPO_ROOT, target);
-
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+  if (!validParts(rel, { registeredUpload: true })) {
     sendText(res, 403, 'Forbidden');
     return;
   }
-  const publicRel = relative.split(path.sep).join('/');
-  if (!publicPaths.has(publicRel)) {
-    sendText(res, 404, 'Not found');
-    return;
-  }
 
-  fs.stat(target, (statErr, stat) => {
-    if (statErr || !stat.isFile()) {
+  let file;
+  try {
+    let entry;
+    if (isOutputPath(rel)) {
+      entry = await resolveOutput(rel);
+    } else if (publicPaths.has(rel)) {
+      const target = path.join(REPO_ROOT, rel);
+      if (await fs.promises.realpath(target) === target) {
+        entry = { target, stat: await fs.promises.lstat(target) };
+      }
+    }
+    if (!entry?.stat.isFile()) {
       sendText(res, 404, 'Not found');
       return;
     }
-
+    const { target } = entry;
+    file = await fs.promises.open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (stat.ino !== entry.stat.ino || stat.dev !== entry.stat.dev || await fs.promises.realpath(target) !== target) {
+      sendText(res, 404, 'Not found');
+      return;
+    }
+    if (res.destroyed) return;
     const headers = {
-      'content-type': MIME[path.extname(target)] || 'application/octet-stream',
-      'content-length': stat.size
+      'content-type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream',
+      'content-length': stat.size,
+      'x-content-type-options': 'nosniff'
     };
     if (options.attachment) {
-      const filename = path.basename(target).replace(/["\r\n]/g, '_');
-      headers['content-disposition'] = `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+      const filename = path.posix.basename(rel).replace(/["\r\n]/g, '_');
+      const asciiName = filename.replace(/[^ -~]/g, '_');
+      headers['content-disposition'] = `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
     }
 
     let start = 0;
@@ -226,11 +237,17 @@ function serveOutputFile(req, res, requestPath, options = {}) {
       res.end();
       return;
     }
-    const stream = fs.createReadStream(target, stat.size ? { start, end } : {});
+    const stream = file.createReadStream(stat.size ? { start, end } : {});
+    file = null; // The stream owns the descriptor until EOF or disconnect.
     stream.on('error', () => res.destroy());
     res.on('close', () => stream.destroy());
     stream.pipe(res);
-  });
+  } catch (err) {
+    if (!unavailable(err)) throw err;
+    sendText(res, 404, 'Not found');
+  } finally {
+    if (file) await file.close();
+  }
 }
 
 module.exports = { repoRelativePath, publicUrl, publicFileUrl, publicDownloadUrl, sendJson, sendText, readJson, handleUpload, serveStatic, serveOutputFile };

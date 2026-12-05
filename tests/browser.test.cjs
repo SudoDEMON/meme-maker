@@ -175,6 +175,7 @@ test('plain HTTP supports links, uploads, completed outputs, and restored librar
   await page.click('#mediaForm [data-run]');
   await page.waitForFunction(()=>document.querySelector('#resultTitle').textContent==='Ready to save');
   await page.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
+  await page.waitForSelector('#savedOutputs li[data-path="videos/http-output.mp4"]');
   const ids=await page.$$eval('.asset-card',els=>els.map(el=>el.dataset.asset));
   assert.equal(new Set(ids).size,3);
   assert.ok(ids.every(Boolean));
@@ -465,4 +466,55 @@ test('job timing shows elapsed time, estimates and steps through refresh and com
   await page.waitForFunction(()=>document.querySelector('#jobElapsed').textContent==='2:10');
   assert.equal(await page.$eval('#jobEstimateRow',el=>el.hidden),true);
   assert.deepEqual(errors,[]);
+});
+
+test('Previous stuff filters metadata and previews one saved file on demand over LAN HTTP', integrationOptions, async t => {
+  const f = await fixture();
+  t.after(() => f.close());
+  fs.mkdirSync(path.join(f.root, 'videos', 'archive'), { recursive: true });
+  fs.mkdirSync(path.join(f.root, 'Audio'));
+  fs.copyFileSync(f.input, path.join(f.root, 'videos/archive/old.mp4'));
+  fs.writeFileSync(path.join(f.root, 'Audio/sting.mp3'), 'fixture');
+  const browser = await puppeteer.launch({ headless: true, args: [
+    '--no-sandbox', '--no-proxy-server', '--host-resolver-rules=MAP meme-maker.test 127.0.0.1'
+  ] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const requests = [];
+  page.on('request', req => requests.push(new URL(req.url()).pathname));
+  await page.goto(f.url.replace('127.0.0.1', 'meme-maker.test'), { waitUntil: 'networkidle0' });
+  const video = '#savedOutputs [data-path="videos/archive/old.mp4"]';
+  const audio = '#savedOutputs [data-path="Audio/sting.mp3"]';
+  const players = '#savedOutputs :is(img,video,audio)';
+  const count = selector => page.$$eval(selector, elements => elements.length);
+  await page.waitForSelector(video);
+  assert.equal(await page.evaluate(() => isSecureContext), false);
+  assert.ok(!(await count(players)));
+  assert.ok(!requests.some(url => url.startsWith('/files/') || url === '/api/source-info'));
+  assert.match(await page.$eval('#outputSummary', el => el.textContent), /^2 saved files · [\d.]+ KiB$/);
+  await fill(page, '#outputSearch', 'ARCHIVE/');
+  assert.equal(await count('#savedOutputs li'), 1);
+  await page.click('[data-kind="audio"]');
+  assert.equal(await count('#savedOutputs li'), 0);
+  await fill(page, '#outputSearch', '');
+  await page.waitForSelector(audio);
+  assert.equal(await count(video), 0);
+  await page.click('[data-kind="all"]');
+  await page.click(video + ' [data-preview]');
+  await page.waitForSelector(video + ' video[controls][preload="metadata"]');
+  const firstPlayer = await page.$(video + ' video');
+  await page.click(audio + ' [data-preview]');
+  assert.equal(await firstPlayer.evaluate(el => !el.isConnected && !el.hasAttribute('src')), true);
+  assert.equal(await count(players), 1);
+  await page.click(audio + ' [data-preview]');
+  assert.equal(await count(players), 0);
+  fs.mkdirSync(path.join(f.root, 'frames'));
+  fs.writeFileSync(path.join(f.root, 'frames/new.png'), 'fixture');
+  await page.click('#refreshOutputs');
+  await page.waitForSelector('#savedOutputs [data-path="frames/new.png"]');
+  await page.click(video + ' [data-add]');
+  await page.waitForFunction(() => document.querySelector('.asset-select small')?.textContent.includes('1280'));
+  assert.ok(requests.includes('/api/source-info'));
+  await page.click('.asset-card [data-edit]');
+  assert.equal(await page.$eval('#editorSource', el => el.selectedOptions[0].textContent), 'old.mp4');
 });

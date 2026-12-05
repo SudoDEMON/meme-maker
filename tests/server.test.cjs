@@ -237,3 +237,100 @@ sleep 30
     await f.close();
   }
 });
+
+test('saved outputs are discoverable and playable on a fresh server', {skip: process.platform === 'win32'}, async t => {
+  const f = await fixture();
+  t.after(() => f.close());
+  const saved = [
+    ['gifs/archive/loop.GIF', 'gif'],
+    ['Audio/sets/sting.mp3', 'audio'],
+    ['videos/highlights/café #1.mp4', 'video'],
+    ['frames/poster.png', 'image']
+  ];
+  function write(rel, data) {
+    const filename = path.join(f.root, rel);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, data);
+    return filename;
+  }
+  const content = 'fixture media bytes';
+  for (const [index, [rel]] of saved.entries()) {
+    const filename = write(rel, content);
+    fs.utimesSync(filename, 1700000000, 1700000000 - index);
+  }
+  const excluded = ['package.json', '.git/HEAD', 'videos/notes.txt', 'videos/.hidden.mp4',
+    'gifs/.hidden/clip.gif', '.web-uploads/private.mp4', 'outside/private.mp4'];
+  for (const rel of excluded) write(rel, 'private');
+  const links = {
+    'videos/escaped.mp4': '../outside/private.mp4', 'Audio/out': '../outside',
+    'gifs/other-root': '../videos', 'videos/hidden.mp4': '.hidden.mp4',
+    'videos/disguised.mp4': 'notes.txt', 'videos/cycle': '.', 'videos/missing.mp4': 'gone.mp4'
+  };
+  for (const [rel, target] of Object.entries(links)) fs.symlinkSync(target, path.join(f.root, rel));
+
+  await t.test('both file routes work before listing, source inspection or registration', async () => {
+    const urlPath = '/videos/highlights/caf%C3%A9%20%231.mp4';
+    for (const prefix of ['/files', '/download']) {
+      const response = await fetch(f.url + prefix + urlPath);
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), content);
+      assert.equal(response.headers.get('content-type'), 'video/mp4');
+      if (prefix === '/download') assert.match(response.headers.get('content-disposition'), /attachment;.*caf%C3%A9%20%231.mp4/);
+      const head = await fetch(f.url + prefix + urlPath, { method: 'HEAD' });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get('content-length'), String(content.length));
+      assert.equal(await head.text(), '');
+      const range = await fetch(f.url + prefix + '/Audio/sets/sting.mp3', { headers: { range: 'bytes=2-5' } });
+      assert.equal(range.status, 206);
+      assert.equal(range.headers.get('content-range'), `bytes 2-5/${content.length}`);
+      assert.equal(await range.text(), content.slice(2, 6));
+    }
+  });
+
+  await t.test('lists only visible media, newest first, with complete metadata', async () => {
+    const response = await fetch(f.url + '/api/outputs');
+    assert.equal(response.status, 200);
+    const { items } = await response.json();
+    assert.deepEqual(items, saved.map(([rel, kind]) => {
+      const name = path.posix.basename(rel);
+      const stat = fs.statSync(path.join(f.root, rel));
+      const urlPath = rel.split('/').map(encodeURIComponent).join('/');
+      return { path: rel, name, directory: path.posix.dirname(rel), kind,
+        ext: path.extname(name).slice(1).toLowerCase(), size: stat.size, mtimeMs: stat.mtimeMs,
+        modifiedAt: stat.mtime.toISOString(), fileUrl: '/files/' + urlPath, downloadUrl: '/download/' + urlPath };
+    }));
+  });
+
+  await t.test('both routes deny traversal, hidden paths, non-media and escaped links', async () => {
+    // Pass raw paths so client-side URL normalization cannot mask a server regression.
+    const http = require('node:http');
+    const denied = [...excluded, 'web.js', 'videos/escaped.mp4', 'Audio/out/private.mp4',
+      'videos/hidden.mp4', 'videos/disguised.mp4', 'gifs/other-root/highlights/caf%C3%A9%20%231.mp4',
+      '../meme-maker/package.json', '%2e%2e/api/outputs', 'videos/../gifs/archive/loop.GIF',
+      'videos%2f..%2fgifs/archive/loop.GIF', 'videos%5c..%5cpackage.json', 'frames'];
+    for (const prefix of ['/files/', '/download/']) {
+      for (const rel of denied) {
+        const status = await new Promise((resolve, reject) => {
+          http.get(f.url, { path: prefix + rel }, res => {
+            res.resume();
+            resolve(res.statusCode);
+          }).on('error', reject);
+        });
+        assert.ok([403, 404].includes(status), `${prefix}${rel} returned ${status}`);
+      }
+    }
+  });
+
+  await t.test('refresh reflects filesystem changes, including a redirected or missing root', async () => {
+    fs.renameSync(path.join(f.root, 'frames'), path.join(f.root, 'old-frames'));
+    fs.symlinkSync('old-frames', path.join(f.root, 'frames'));
+    fs.symlinkSync('archive/loop.GIF', path.join(f.root, 'gifs/alias.gif'));
+    const list = async () => (await (await fetch(f.url + '/api/outputs')).json()).items.map(item => item.path);
+    const paths = await list();
+    assert.ok(paths.includes('gifs/alias.gif'));
+    assert.ok(!paths.includes('frames/poster.png'));
+    assert.equal((await fetch(f.url + '/files/frames/poster.png')).status, 404);
+    fs.unlinkSync(path.join(f.root, 'frames'));
+    assert.deepEqual(await list(), paths);
+  });
+});

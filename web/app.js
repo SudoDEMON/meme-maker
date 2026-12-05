@@ -2,13 +2,18 @@ import { state, newAssetId, assetById, isVideo, editAsset, persist, escapeHtml a
 import { post, upload } from './api.js';
 import { MediaTools } from './media-tools.js';
 import { MemeEditor } from './editor.js';
+import { SavedOutputs } from './outputs.js';
 import { JobClient } from './jobs.js';
 
 const mediaPanel = document.querySelector('#mediaPanel');
 const editorPanel = document.querySelector('#editorPanel');
 const list = document.querySelector('#assetList');
 const libraryStatus = document.querySelector('#libraryStatus');
-const jobs = new JobClient(job => addResult(job), job => {
+const outputs = new SavedOutputs(addSource);
+const jobs = new JobClient(job => {
+  addResult(job);
+  outputs.refresh();
+}, job => {
   const asset = addResult(job);
   openEditor(asset);
 });
@@ -226,4 +231,5 @@ async function health() {
 }
 renderSection();
 health();
+outputs.refresh();
 for (const asset of state.assets) inspect(asset);
