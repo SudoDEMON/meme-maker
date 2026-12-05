@@ -51,20 +51,20 @@ test('editor source agrees across Edit, radio, dropdown and section switches', i
   await page.select('#editorSource', a);
   await assertEditor('A.mp4');
   assert.equal(await page.$eval('#editorSource', el => el === document.activeElement), true);
-  await page.click('[data-section="media"]');
+  await page.click('nav [data-section="tools"]');
   assert.deepEqual(await selectedNames(page), ['B.mp4']);
   await page.click('[data-operation="combine"]');
   await page.click(assetControl('A.mp4'));
   await page.click('[aria-label="Move A.mp4 earlier"]');
   assert.deepEqual(await combinedNames(page), ['A.mp4','B.mp4']);
-  await page.click('[data-section="editor"]');
+  await page.click('nav [data-section="editor"]');
   await assertEditor('A.mp4');
   await page.select('#editorSource', b);
   await assertEditor('B.mp4');
   await page.reload();
   await page.waitForSelector('#editorSource');
   await assertEditor('B.mp4');
-  await page.click('[data-section="media"]');
+  await page.click('nav [data-section="tools"]');
   assert.deepEqual(await combinedNames(page), ['A.mp4','B.mp4']);
 });
 
@@ -176,11 +176,22 @@ test('plain HTTP supports links, uploads, completed outputs, and restored librar
   await page.waitForFunction(()=>document.querySelector('#resultTitle').textContent==='Ready to save');
   await page.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
   await page.waitForSelector('#savedOutputs li[data-path="videos/http-output.mp4"]');
+  await page.click('nav [data-section="media"]');
+  await page.waitForSelector('#savedOutputs li[data-path="videos/http-output.mp4"]', { visible: true });
   const ids=await page.$$eval('.asset-card',els=>els.map(el=>el.dataset.asset));
   assert.equal(new Set(ids).size,3);
   assert.ok(ids.every(Boolean));
-  await page.reload();
-  await page.waitForSelector('#mediaForm');
+  // Restoring Media with a populated library and a completed job only reads metadata.
+  const requests = [];
+  page.on('request', req => requests.push(new URL(req.url()).pathname));
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForSelector('#mediaPanel', { visible: true });
+  assert.deepEqual(requests.filter(url => url.startsWith('/files/') || url === '/api/source-info'), []);
+  await page.click('nav [data-section="tools"]');
+  await page.waitForSelector('#mediaForm', { visible: true });
+  await page.click('#resultPreview button');
+  await page.waitForSelector('#resultPreview video');
+  assert.equal(await page.$eval('#downloadLink', el => el.pathname), '/download/videos/http-output.mp4');
   assert.deepEqual(await page.$$eval('.asset-card',els=>els.map(el=>el.dataset.asset)),ids);
   await fill(page,'#sourceInput',f.input);
   await page.click('#addSourceForm button');
@@ -190,7 +201,7 @@ test('plain HTTP supports links, uploads, completed outputs, and restored librar
   assert.deepEqual(errors,[]);
 });
 
-test('two-section browser workflows', {skip:process.platform === 'win32' ? 'Integration fixtures require Unix-native Node.' : false}, async t => {
+test('tools and editor browser workflows', {skip:process.platform === 'win32' ? 'Integration fixtures require Unix-native Node.' : false}, async t => {
   const f=await fixture();
   t.after(()=>f.close());
   const browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});
@@ -203,7 +214,6 @@ test('two-section browser workflows', {skip:process.platform === 'win32' ? 'Inte
   await page.waitForSelector('#mediaForm');
 
   await t.test('duration inspection never overwrites a trim or steals field focus',async()=>{
-    assert.equal(await page.$$eval('nav [data-section]',els=>els.length),2);
     await page.evaluate(()=>{
       const original=window.fetch;
       window.fetch=async(url,opts)=>{
@@ -227,7 +237,7 @@ test('two-section browser workflows', {skip:process.platform === 'win32' ? 'Inte
     assert.equal(await page.evaluate(()=>document.activeElement.name),'end');
   });
   await t.test('captions, crop, and export settings survive navigation and refresh',async()=>{
-    await page.click('[data-section="editor"]');
+    await page.click('nav [data-section="editor"]');
     await page.waitForFunction(()=>document.querySelector('#previewStatus')?.textContent==='Preview ready.');
     assert.ok(await page.$eval('#editorCanvas',el=>el.getBoundingClientRect().top<600));
     await fill(page,'#editorForm [name="topText"]','KEEP THIS CAPTION');
@@ -235,9 +245,9 @@ test('two-section browser workflows', {skip:process.platform === 'win32' ? 'Inte
     await page.focus('[data-crop="e"]');
     await page.keyboard.press('ArrowLeft');
     const crop=await page.$eval('#cropSummary',el=>el.textContent);
-    await page.click('[data-section="media"]');
+    await page.click('nav [data-section="tools"]');
     assert.equal(await page.$eval('#mediaForm [name="end"]',el=>el.value),'0:00.25');
-    await page.click('[data-section="editor"]');
+    await page.click('nav [data-section="editor"]');
     await page.waitForFunction(()=>document.querySelector('#previewStatus')?.textContent==='Preview ready.');
     assert.equal(await page.$eval('[name="topText"]',el=>el.value),'KEEP THIS CAPTION');
     assert.equal(await page.$eval('[name="width"]',el=>el.value),'640');
@@ -268,7 +278,7 @@ test('two-section browser workflows', {skip:process.platform === 'win32' ? 'Inte
     page.off('request',count);
   });
   await t.test('combine uses multiple uploaded files in the chosen order',async()=>{
-    await page.click('[data-section="media"]');
+    await page.click('nav [data-section="tools"]');
     await page.click('[data-operation="combine"]');
     const second=path.join(f.root,'second.mp4');
     fs.copyFileSync(f.input,second);
@@ -468,7 +478,7 @@ test('job timing shows elapsed time, estimates and steps through refresh and com
   assert.deepEqual(errors,[]);
 });
 
-test('Previous stuff filters metadata and previews one saved file on demand over LAN HTTP', integrationOptions, async t => {
+test('Media tab browses saved files on demand and opens them in Tools and Editor over LAN HTTP', integrationOptions, async t => {
   const f = await fixture();
   t.after(() => f.close());
   fs.mkdirSync(path.join(f.root, 'videos', 'archive'), { recursive: true });
@@ -487,7 +497,26 @@ test('Previous stuff filters metadata and previews one saved file on demand over
   const audio = '#savedOutputs [data-path="Audio/sting.mp3"]';
   const players = '#savedOutputs :is(img,video,audio)';
   const count = selector => page.$$eval(selector, elements => elements.length);
-  await page.waitForSelector(video);
+  const visit = section => page.click(`nav [data-section="${section}"]`);
+  async function assertSection(title) {
+    assert.equal(await page.$eval('h1', el => el.textContent), title);
+    assert.equal(await page.$eval('nav [aria-current="page"]', el => el.textContent), title);
+    for (const [selector, visible] of [
+      ['#toolsPanel', title === 'Tools'], ['#editorPanel', title === 'Editor'],
+      ['#mediaPanel', title === 'Media'], ['.result-panel', title !== 'Media'], ['.library', true]
+    ]) {
+      assert.equal(await page.$eval(selector, el => el.getClientRects().length > 0), visible, selector);
+    }
+  }
+  assert.deepEqual(await page.$$eval('nav button', els => els.map(el => el.textContent)), ['Tools', 'Editor', 'Media']);
+  await assertSection('Tools');
+  await visit('editor');
+  await assertSection('Editor');
+  assert.ok(!requests.includes('/api/outputs'));
+  await visit('media');
+  await assertSection('Media');
+  await page.waitForSelector(video, { visible: true });
+  await page.waitForNetworkIdle();
   assert.equal(await page.evaluate(() => isSecureContext), false);
   assert.ok(!(await count(players)));
   assert.ok(!requests.some(url => url.startsWith('/files/') || url === '/api/source-info'));
@@ -509,12 +538,51 @@ test('Previous stuff filters metadata and previews one saved file on demand over
   await page.click(audio + ' [data-preview]');
   assert.equal(await count(players), 0);
   fs.mkdirSync(path.join(f.root, 'frames'));
-  fs.writeFileSync(path.join(f.root, 'frames/new.png'), 'fixture');
+  for (let i = 0; i < 12; i++) fs.writeFileSync(path.join(f.root, `frames/frame-${i}.png`), 'fixture');
   await page.click('#refreshOutputs');
-  await page.waitForSelector('#savedOutputs [data-path="frames/new.png"]');
+  await page.waitForSelector('#savedOutputs [data-path="frames/frame-11.png"]', { visible: true });
+  assert.ok(await page.$eval('#savedOutputs', el => el.clientHeight > innerHeight && el.clientHeight === el.scrollHeight));
   await page.click(video + ' [data-add]');
   await page.waitForFunction(() => document.querySelector('.asset-select small')?.textContent.includes('1280'));
   assert.ok(requests.includes('/api/source-info'));
+  await assertSection('Media');
+  await page.click(audio + ' [data-preview]');
+  const audioPlayer = await page.$(audio + ' audio');
+  await page.click('.asset-card [data-convert]');
+  await assertSection('Tools');
+  assert.equal(await page.$eval('.source-summary strong', el => el.textContent), 'old.mp4');
+  assert.equal(await audioPlayer.evaluate(el => !el.isConnected && !el.hasAttribute('src')), true);
+  await visit('media');
+  assert.equal(await count(players), 0);
+  await page.click(video + ' [data-preview]');
+  const videoPlayer = await page.$(video + ' video');
   await page.click('.asset-card [data-edit]');
+  await assertSection('Editor');
+  assert.equal(await videoPlayer.evaluate(el => !el.isConnected && !el.hasAttribute('src')), true);
   assert.equal(await page.$eval('#editorSource', el => el.selectedOptions[0].textContent), 'old.mp4');
+});
+
+test('workspace restores Media, migrates the old tools tab and defaults invalid sections to Tools', integrationOptions, async t => {
+  const { page } = await libraryFixture(t, 1);
+  await fill(page, '#mediaForm [name="output"]', 'keep-this-draft');
+  const seed = async (key, section) => {
+    await page.evaluate(({ key, section }) => {
+      const workspace = JSON.parse(sessionStorage.getItem('meme-maker-workspace-v3'));
+      sessionStorage.removeItem('meme-maker-workspace-v3');
+      sessionStorage.setItem(key, JSON.stringify({ ...workspace, section }));
+    }, { key, section });
+    await page.reload();
+    await page.waitForSelector('nav [aria-current="page"]');
+  };
+  for (const [key, section] of [['meme-maker-workspace-v2', 'media'], ['meme-maker-workspace-v3', 'unknown']]) {
+    await seed(key, section);
+    await page.waitForSelector('#mediaForm', { visible: true });
+    assert.equal(await page.$eval('h1', el => el.textContent), 'Tools');
+    assert.equal(await page.$eval('#mediaForm [name="output"]', el => el.value), 'keep-this-draft');
+    assert.equal(await page.$eval('.source-summary strong', el => el.textContent), 'A.mp4');
+  }
+  await page.click('nav [data-section="media"]');
+  await page.reload();
+  await page.waitForSelector('#mediaPanel', { visible: true });
+  assert.equal(await page.$eval('h1', el => el.textContent), 'Media');
 });

@@ -5,9 +5,13 @@ import { MemeEditor } from './editor.js';
 import { SavedOutputs } from './outputs.js';
 import { JobClient } from './jobs.js';
 
+const tabs = document.querySelectorAll('nav [data-section]');
+const toolsPanel = document.querySelector('#toolsPanel');
 const mediaPanel = document.querySelector('#mediaPanel');
+const resultPanel = document.querySelector('.result-panel');
 const editorPanel = document.querySelector('#editorPanel');
 const list = document.querySelector('#assetList');
+const inspecting = new WeakSet();
 const libraryStatus = document.querySelector('#libraryStatus');
 const outputs = new SavedOutputs(addSource);
 const jobs = new JobClient(job => {
@@ -18,7 +22,7 @@ const jobs = new JobClient(job => {
   openEditor(asset);
 });
 const run = (action, fields) => jobs.run(action, fields);
-const media = new MediaTools(mediaPanel, run, changed);
+const tools = new MediaTools(toolsPanel, run, changed);
 const editor = new MemeEditor(editorPanel, run, changed);
 
 function changed(render = true) {
@@ -44,26 +48,42 @@ function openEditor(asset) {
   renderSection();
 }
 function renderSection() {
-  const editing = state.section === 'editor';
-  document.body.dataset.section = state.section;
-  document.querySelectorAll('[data-section]').forEach(button => {
-    if (button.dataset.section === state.section) button.setAttribute('aria-current', 'page');
-    else button.removeAttribute('aria-current');
-  });
-  document.querySelector('#sectionTitle').textContent = editing ? 'Meme Editor' : 'Media Tools';
-  document.querySelector('#sectionEyebrow').textContent = editing ? 'MAKE IT YOURS' : 'YOUR MEDIA, READY TO GO';
-  document.querySelector('#sectionDescription').textContent = editing ? 'Find the moment. Add your caption. Make it a meme.' : 'Download, convert, or combine. Start with your files or a link.';
-  mediaPanel.hidden = editing;
-  editorPanel.hidden = !editing;
-  if (editing) editor.render();
-  else { editor.deactivate(); media.render(); }
+  const section = state.section;
+  document.body.dataset.section = section;
+  for (const button of tabs) {
+    if (button.dataset.section === section) {
+      button.setAttribute('aria-current', 'page');
+      document.querySelector('#sectionTitle').textContent = button.textContent;
+    } else button.removeAttribute('aria-current');
+  }
+  document.querySelector('#sectionDescription').textContent = {
+    tools: 'Download, convert, or combine media.',
+    editor: 'Trim a clip, crop the frame, and add captions.',
+    media: 'Browse saved files and add them to Your media.'
+  }[section];
+  toolsPanel.hidden = section !== 'tools';
+  editorPanel.hidden = section !== 'editor';
+  mediaPanel.hidden = section !== 'media';
+  resultPanel.hidden = section === 'media';
+  if (mediaPanel.hidden) outputs.closePreview();
+  else outputs.load();
+  if (resultPanel.hidden) resultPanel.querySelector('video, audio')?.pause();
+  if (editorPanel.hidden) editor.deactivate();
+  else editor.render();
+  if (!toolsPanel.hidden) tools.render();
   renderLibrary();
   jobs.syncButtons();
   persist();
 }
 function describeAsset(asset) {
   const info = asset.info;
-  return asset.error || (info ? [info.duration ? formatTime(info.duration) : '', info.width ? `${info.width} × ${info.height}` : 'Audio'].filter(Boolean).join(' · ') : /\.html?$/i.test(asset.path) ? 'HTML animation' : 'Inspecting…');
+  if (asset.error) return asset.error;
+  if (info) {
+    return [info.duration ? formatTime(info.duration) : '', info.width ? `${info.width} × ${info.height}` : 'Audio']
+      .filter(Boolean).join(' · ');
+  }
+  if (/\.html?$/i.test(asset.path)) return 'HTML animation';
+  return inspecting.has(asset) ? 'Inspecting…' : 'Ready to use';
 }
 function renderLibrary() {
   const active = document.activeElement;
@@ -71,17 +91,23 @@ function renderLibrary() {
   const focus = list.contains(active) && focusedCard ? {
     id: focusedCard.dataset.asset,
     index: [...list.children].indexOf(focusedCard),
-    action: active.matches('[data-move]') ? `[data-move="${active.dataset.move}"]` : active.matches('[data-edit]') ? '[data-edit]' : active.matches('[data-remove]') ? '[data-remove]' : '[name="selectedAsset"]'
+    action: active.matches('[data-move]') ? `[data-move="${active.dataset.move}"]`
+      : ['[data-edit]', '[data-convert]', '[data-remove]'].find(selector => active.matches(selector)) || '[name="selectedAsset"]'
   } : null;
   const editing = state.section === 'editor';
-  const combining = state.section === 'media' && state.operation === 'combine';
+  const combining = !editing && state.operation === 'combine';
   const ordered = combining ? [...state.selectedIds.map(assetById).filter(Boolean), ...state.assets.filter(asset => !state.selectedIds.includes(asset.id))] : state.assets;
   list.innerHTML = ordered.map(asset => {
     const selected = editing ? state.editor.sourceId === asset.id : state.selectedIds.includes(asset.id);
     const description = describeAsset(asset);
     return `<li class="asset-card ${selected ? 'selected' : ''}" data-asset="${h(asset.id)}">
       <label class="asset-select"><input type="${combining ? 'checkbox' : 'radio'}" name="selectedAsset" value="${h(asset.id)}" ${selected ? 'checked' : ''} ${editing && !isVideo(asset) ? 'disabled' : ''}><span><strong title="${h(asset.name)}">${h(asset.name)}</strong><small class="${asset.error ? 'error' : ''}">${h(description)}</small></span></label>
-      <div class="asset-actions">${isVideo(asset) ? `<button type="button" data-edit="${h(asset.id)}" class="text-button">Edit →</button>` : ''}${combining && selected ? `<span class="reorder-actions"><button type="button" data-move="-1" aria-label="Move ${h(asset.name)} earlier" ${state.selectedIds.indexOf(asset.id) === 0 ? 'disabled' : ''}>↑</button><button type="button" data-move="1" aria-label="Move ${h(asset.name)} later" ${state.selectedIds.indexOf(asset.id) === state.selectedIds.length - 1 ? 'disabled' : ''}>↓</button></span>` : ''}<button type="button" class="text-button remove-asset" data-remove="${h(asset.id)}" aria-label="Remove ${h(asset.name)} from library">×</button></div>
+      <div class="asset-actions">
+        ${isVideo(asset) ? `<button type="button" data-edit="${h(asset.id)}" class="text-button">Edit →</button>` : ''}
+        ${state.section === 'media' ? `<button type="button" data-convert="${h(asset.id)}" class="text-button">Convert →</button>` : ''}
+        ${combining && selected ? `<span class="reorder-actions"><button type="button" data-move="-1" aria-label="Move ${h(asset.name)} earlier" ${state.selectedIds.indexOf(asset.id) === 0 ? 'disabled' : ''}>↑</button><button type="button" data-move="1" aria-label="Move ${h(asset.name)} later" ${state.selectedIds.indexOf(asset.id) === state.selectedIds.length - 1 ? 'disabled' : ''}>↓</button></span>` : ''}
+        <button type="button" class="text-button remove-asset" data-remove="${h(asset.id)}" aria-label="Remove ${h(asset.name)} from library">×</button>
+      </div>
     </li>`;
   }).join('');
   document.querySelector('#assetCount').textContent = state.assets.length;
@@ -95,7 +121,8 @@ function renderLibrary() {
   }
 }
 async function inspect(asset) {
-  if (/\.html?$/i.test(asset.path)) return;
+  if (/\.html?$/i.test(asset.path) || inspecting.has(asset)) return;
+  inspecting.add(asset);
   try {
     const info = await post('/api/source-info', { source: asset.path });
     if (!state.assets.includes(asset)) return;
@@ -106,8 +133,9 @@ async function inspect(asset) {
   } catch (err) {
     if (!state.assets.includes(asset)) return;
     asset.error = err.message.split('\n').pop();
+  } finally {
+    inspecting.delete(asset);
   }
-  if (jobs.result?.outputPath === asset.path && !jobs.busy) jobs.showResult(jobs.result);
   // Updating this asset never writes values into a draft or another source's fields.
   const card = list.querySelector(`[data-asset="${CSS.escape(asset.id)}"]`);
   if (card) {
@@ -116,7 +144,7 @@ async function inspect(asset) {
     card.querySelector('small').textContent = describeAsset(asset);
     card.querySelector('small').classList.toggle('error', Boolean(asset.error));
   }
-  if (state.section === 'media') media.updateSourceInfo();
+  if (state.section === 'tools') tools.updateSourceInfo();
   editor.updateSources();
   changed(false);
 }
@@ -126,17 +154,22 @@ function addSource(path, name, fileUrl) {
     asset = { id: newAssetId(), path, name: name || path.split('/').pop() || path, fileUrl };
     state.assets.push(asset);
   }
-  if (state.operation === 'combine' && state.section === 'media') {
+  if (state.operation === 'combine' && state.section !== 'editor') {
     if (!state.selectedIds.includes(asset.id)) state.selectedIds.push(asset.id);
-  } else if (state.section === 'media') state.selectedIds = [asset.id];
+  } else if (state.section !== 'editor') state.selectedIds = [asset.id];
+  inspect(asset);
   renderLibrary();
-  if (state.section === 'media') media.render();
+  if (state.section === 'tools') tools.render();
   editor.updateSources();
   if (state.section === 'editor' && !state.editor.sourceId && isVideo(asset)) openEditor(asset);
-  inspect(asset);
   changed(false);
   return asset;
 }
+// A reload can interrupt inspection. Resume it when the selected source is used.
+toolsPanel.addEventListener('focusin', () => {
+  const asset = assetById(state.selectedIds[0]);
+  if (asset && !asset.info && !asset.error) inspect(asset);
+});
 let uploadsInFlight = 0;
 async function addFiles(files) {
   for (const file of files) {
@@ -151,7 +184,7 @@ async function addFiles(files) {
   }
 }
 
-document.querySelectorAll('[data-section]').forEach(button => button.addEventListener('click', () => {
+tabs.forEach(button => button.addEventListener('click', () => {
   if (state.section === button.dataset.section) return;
   state.section = button.dataset.section;
   if (state.section === 'editor' && !state.editor.sourceId) {
@@ -160,7 +193,7 @@ document.querySelectorAll('[data-section]').forEach(button => button.addEventLis
   }
   renderSection();
 }));
-document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); state.section = 'media'; renderSection(); });
+document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); state.section = 'tools'; renderSection(); });
 document.querySelector('#addSourceForm').addEventListener('submit', event => {
   event.preventDefault();
   const input = document.querySelector('#sourceInput');
@@ -188,13 +221,21 @@ list.addEventListener('change', event => {
   } else {
     state.selectedIds = [id];
   }
-  if (state.section === 'media') media.render();
+  if (state.section === 'tools') tools.render();
   changed();
 });
 list.addEventListener('click', event => {
   // Keep selection inputs attached until their change event reaches the list.
   // Rebuilding here interrupts radio/checkbox changes and label activation.
-  if (!event.target.closest('[data-edit], [data-move], [data-remove]')) return;
+  if (!event.target.closest('[data-edit], [data-convert], [data-move], [data-remove]')) return;
+  const convert = event.target.closest('[data-convert]');
+  if (convert) {
+    state.selectedIds = [convert.dataset.convert];
+    state.operation = 'convert';
+    state.section = 'tools';
+    renderSection();
+    return;
+  }
   const edit = event.target.closest('[data-edit]');
   if (edit) openEditor(assetById(edit.dataset.edit));
   const move = event.target.closest('[data-move]');
@@ -203,7 +244,7 @@ list.addEventListener('click', event => {
     const index = state.selectedIds.indexOf(id);
     const next = index + Number(move.dataset.move);
     if (next >= 0 && next < state.selectedIds.length) [state.selectedIds[index], state.selectedIds[next]] = [state.selectedIds[next], state.selectedIds[index]];
-    media.render();
+    if (state.section === 'tools') tools.render();
   }
   const remove = event.target.closest('[data-remove]');
   if (remove) {
@@ -215,7 +256,7 @@ list.addEventListener('click', event => {
       if (state.section === 'editor') editor.render();
     }
     editor.updateSources();
-    if (state.section === 'media') media.render();
+    if (state.section === 'tools') tools.render();
   }
   changed();
 });
@@ -231,5 +272,3 @@ async function health() {
 }
 renderSection();
 health();
-outputs.refresh();
-for (const asset of state.assets) inspect(asset);

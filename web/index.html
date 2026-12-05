@@ -9,16 +9,17 @@
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="#media"><span class="brand-mark">MM</span>Meme Maker</a>
+    <a class="brand" href="#tools"><span class="brand-mark">MM</span>Meme Maker</a>
     <nav aria-label="Sections">
-      <button type="button" data-section="media" aria-current="page">Media Tools</button>
-      <button type="button" data-section="editor">Meme Editor</button>
+      <button type="button" data-section="tools" aria-current="page">Tools</button>
+      <button type="button" data-section="editor">Editor</button>
+      <button type="button" data-section="media">Media</button>
     </nav>
     <span class="server-status" id="serverStatus">Connecting…</span>
   </header>
   <main class="workspace">
     <header class="workspace-head">
-      <div><p class="eyebrow" id="sectionEyebrow">YOUR MEDIA, READY TO GO</p><h1 id="sectionTitle">Media Tools</h1><p id="sectionDescription">Download, convert, or combine. Start with your files or a link.</p></div>
+      <div><h1 id="sectionTitle">Tools</h1><p id="sectionDescription">Download, convert, or combine media.</p></div>
     </header>
     <div class="workspace-grid">
       <aside class="panel library" aria-labelledby="libraryTitle">
@@ -30,31 +31,14 @@
         <label class="drop-zone" id="dropZone"><span class="upload-icon" aria-hidden="true">＋</span><strong>Choose files</strong><span>or drop them here</span><input id="mediaUpload" type="file" multiple accept="video/*,audio/*,image/gif,.mov,.webm,.mp4,.html,.htm"></label>
         <p id="libraryStatus" class="status-message" role="status"></p>
         <ul id="assetList" class="asset-list" aria-label="Added media"></ul>
-        <p id="libraryEmpty" class="empty-hint">Files stay available in both sections.</p>
+        <p id="libraryEmpty" class="empty-hint">Files stay available across sections.</p>
       </aside>
       <div class="main-column">
-        <section id="mediaPanel" class="panel" aria-label="Media tools"></section>
-        <section id="editorPanel" class="panel editor-panel" aria-label="Meme editor" hidden></section>
-        <section class="panel result-panel" aria-labelledby="resultTitle">
-          <div class="panel-head"><div><p class="eyebrow">OUTPUT</p><h2 id="resultTitle">Ready when you are</h2></div><button type="button" id="cancelButton" class="secondary-button" hidden>Cancel</button></div>
-          <p id="jobMessage" role="status">Your finished media will appear here.</p>
-          <div id="jobTiming" class="job-timing" hidden>
-            <dl class="job-times"><div><dt>Elapsed Time:</dt><dd id="jobElapsed">0:00</dd></div><div id="jobEstimateRow"><dt>Estimated Time Left:</dt><dd id="jobEstimate">Estimating…</dd></div></dl>
-            <p id="jobEstimateHint" class="muted">Estimate is for the current step and updates as it runs.</p>
-            <ol id="jobSteps" class="job-steps" aria-label="Processing steps" hidden></ol>
-          </div>
-          <progress id="jobProgress" max="100" aria-label="Processing media" hidden></progress>
-          <div id="resultPreview" class="result-preview"></div>
-          <div id="outputActions" class="button-row" hidden>
-            <a id="downloadLink" class="primary-button">Download</a>
-            <a id="outputLink" class="secondary-button" target="_blank" rel="noopener">Open file</a>
-            <button id="editOutputButton" class="secondary-button" type="button">Open in Meme Editor</button>
-          </div>
-          <details id="jobDetails"><summary>Processing log</summary><pre id="jobLog" class="job-log"></pre></details>
-        </section>
-        <section class="panel" id="previousStuff" aria-labelledby="previousTitle">
+        <section id="toolsPanel" class="panel" aria-label="Tools"></section>
+        <section id="editorPanel" class="panel editor-panel" aria-label="Editor" hidden></section>
+        <section class="panel" id="mediaPanel" aria-labelledby="mediaTitle" hidden>
           <div class="panel-head">
-            <h2 id="previousTitle">Previous stuff</h2>
+            <h2 id="mediaTitle">Media</h2>
             <button type="button" class="secondary-button" id="refreshOutputs">Refresh</button>
           </div>
           <div class="output-filters">
@@ -68,7 +52,24 @@
           </div>
           <p id="outputSummary" class="muted" role="status">Loading saved files…</p>
           <p id="outputNotice" class="status-message" role="status"></p>
-          <ul id="savedOutputs" aria-labelledby="previousTitle"></ul>
+          <ul id="savedOutputs" aria-labelledby="mediaTitle"></ul>
+        </section>
+        <section class="panel result-panel" aria-labelledby="resultTitle">
+          <div class="panel-head"><div><p class="eyebrow">OUTPUT</p><h2 id="resultTitle">Ready when you are</h2></div><button type="button" id="cancelButton" class="secondary-button" hidden>Cancel</button></div>
+          <p id="jobMessage" role="status">Your finished media will appear here.</p>
+          <div id="jobTiming" class="job-timing" hidden>
+            <dl class="job-times"><div><dt>Elapsed Time:</dt><dd id="jobElapsed">0:00</dd></div><div id="jobEstimateRow"><dt>Estimated Time Left:</dt><dd id="jobEstimate">Estimating…</dd></div></dl>
+            <p id="jobEstimateHint" class="muted">Estimate is for the current step and updates as it runs.</p>
+            <ol id="jobSteps" class="job-steps" aria-label="Processing steps" hidden></ol>
+          </div>
+          <progress id="jobProgress" max="100" aria-label="Processing media" hidden></progress>
+          <div id="resultPreview" class="result-preview"></div>
+          <div id="outputActions" class="button-row" hidden>
+            <a id="downloadLink" class="primary-button">Download</a>
+            <a id="outputLink" class="secondary-button" target="_blank" rel="noopener">Open file</a>
+            <button id="editOutputButton" class="secondary-button" type="button">Open in Editor</button>
+          </div>
+          <details id="jobDetails"><summary>Processing log</summary><pre id="jobLog" class="job-log"></pre></details>
         </section>
       </div>
     </div>

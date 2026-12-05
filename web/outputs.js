@@ -25,7 +25,7 @@ export class SavedOutputs {
     this.notice = document.querySelector('#outputNotice');
     this.search.addEventListener('input', () => this.render());
     document.querySelector('#refreshOutputs').addEventListener('click', () => this.refresh());
-    const buttons = document.querySelectorAll('#previousStuff [data-kind]');
+    const buttons = document.querySelectorAll('#mediaPanel [data-kind]');
     for (const button of buttons) button.addEventListener('click', () => {
       this.kind = button.dataset.kind;
       for (const tab of buttons) tab.setAttribute('aria-pressed', String(tab === button));
@@ -42,6 +42,10 @@ export class SavedOutputs {
         this.notice.textContent = `Added ${item.name} to Your media.`;
       }
     });
+  }
+
+  load() {
+    if (this.request === 0) this.refresh();
   }
 
   async refresh() {

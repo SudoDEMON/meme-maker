@@ -30,7 +30,7 @@ test('rotated browser preview exports full-frame and cropped captions in display
   await page.goto(f.url);
   await fill(page, '#sourceInput', input);
   await page.click('#addSourceForm button');
-  await page.click('[data-section="editor"]');
+  await page.click('nav [data-section="editor"]');
   await page.waitForFunction(() => document.querySelector('#previewStatus').textContent === 'Preview ready.');
   assert.deepEqual(await page.$eval('#editorPreview', el => [el.naturalWidth,el.naturalHeight]), [720,1280]);
   await page.waitForFunction(() => document.querySelector('#editorVideo').readyState >= 1);
@@ -84,7 +84,7 @@ test('WebM export accepts fractional preview times and blank trim boundaries', {
   await fill(page, '#sourceInput', f.input);
   await page.click('#addSourceForm button');
   await page.waitForFunction(() => document.querySelector('.asset-select small')?.textContent.includes('1280'));
-  await page.click('[data-section="editor"]');
+  await page.click('nav [data-section="editor"]');
   await page.waitForFunction(() => document.querySelector('#previewStatus')?.textContent.includes('ready'));
   for (const name of ['outputStart', 'outputEnd']) {
     assert.equal(await page.$eval(`[name="${name}"]`, el => el.value), '');
@@ -126,7 +126,7 @@ test('WebM export accepts fractional preview times and blank trim boundaries', {
   assert.ok(Number(probe(path.join(f.root, 'videos/trimmed-webm.webm')).format.duration) < 1.15);
 
   // All media tools share the same optional-boundary behavior in the form and API.
-  await page.click('[data-section="media"]');
+  await page.click('nav [data-section="tools"]');
   for (const operation of ['convert', 'extract', 'audio']) {
     await page.click(`[data-operation="${operation}"]`);
     await page.$eval('.trim-settings', el => { el.open = true; });

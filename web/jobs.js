@@ -12,7 +12,7 @@ export class JobClient {
     document.querySelector('#cancelButton').addEventListener('click', () => this.cancel());
     document.querySelector('#editOutputButton').addEventListener('click', () => { if (this.result) this.onEdit(this.result); });
     if (state.jobId) { this.timing.start(state.jobStartedAt); this.setBusy(true); this.connect(state.jobId); this.poll(state.jobId); }
-    else if (state.lastResult) this.showResult(state.lastResult);
+    else if (state.lastResult) this.showResult(state.lastResult, { deferPreview: true });
   }
   setBusy(busy) {
     this.busy = busy;
@@ -119,7 +119,7 @@ export class JobClient {
     }
     persist();
   }
-  showResult(job) {
+  showResult(job, { deferPreview = state.section === 'media' } = {}) {
     if (!this.busy) this.timing.finish(job);
     this.result = job;
     const name = job.outputPath?.split('/').pop() || 'output';
@@ -127,6 +127,27 @@ export class JobClient {
     const fileUrl = job.fileUrl;
     const ext = name.split('.').pop().toLowerCase();
     const preview = document.querySelector('#resultPreview');
+    if (deferPreview) {
+      const reveal = document.createElement('button');
+      reveal.type = 'button';
+      reveal.className = 'secondary-button';
+      reveal.textContent = 'Show output';
+      reveal.onclick = async () => {
+        reveal.disabled = true;
+        try {
+          // Custom output paths need registration again after a server restart.
+          await post('/api/source-info', { source: job.outputPath });
+          if (this.result === job) this.showResult(job);
+        } catch (err) {
+          if (this.result === job) this.message('Could not open output', err.message);
+        } finally {
+          reveal.disabled = false;
+        }
+      };
+      preview.replaceChildren(reveal);
+      document.querySelector('#outputActions').hidden = true;
+      return;
+    }
     preview.innerHTML = ['mp4','webm','mov'].includes(ext) ? `<video controls playsinline preload="metadata" src="${h(fileUrl)}"></video>` : ['gif','png'].includes(ext) ? `<img src="${h(fileUrl)}" alt="Finished media">` : ext === 'mp3' ? `<audio controls preload="metadata" src="${h(fileUrl)}"></audio>` : '';
     const open = document.querySelector('#outputLink');
     open.href = fileUrl;
