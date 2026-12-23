@@ -29,6 +29,6 @@
   "author": "SudoDEMON",
   "license": "ISC",
   "dependencies": {
-    "puppeteer": "^24.6.1"
+    "puppeteer": "26.3.0"
   }
 }

@@ -168,7 +168,7 @@ Windows shell checks remain available through `npm test`.
 - `yt-dlp`
 - `ffmpeg`
 - A decent bold sans-serif font (DejaVu Sans Bold, Noto Sans Bold, etc.)
-- Node.js + npm + a Puppeteer browser (only needed for `build.sh` / `capture.js`)
+- Node.js 22.12 or newer, npm, and a Puppeteer browser (only needed for `build.sh` / `capture.js`)
 
 On **Arch-based Linux**:
 ```bash
