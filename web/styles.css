@@ -133,7 +133,7 @@ p.error:not(:empty) { margin: 10px 0; }
 .trim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .trim-row .field { margin-bottom: 3px; }
 .compact-copy { font-size: .75rem; margin-top: 14px; }
-.editor-controls > .field-grid { grid-template-columns: minmax(0, 1fr) minmax(6rem, .6fr); }
+.editor-controls > .field-grid { grid-template-columns: minmax(0, 1fr) minmax(7rem, .6fr); }
 .editor-controls { border-left: 1px solid var(--line); padding: 20px 16px; }
 .control-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 6px; }
 .control-heading h2 { font-size: 1rem; }

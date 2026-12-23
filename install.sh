@@ -261,7 +261,10 @@ link_scripts() {
 
 # --- Optional Node dependencies for build.sh ---
 puppeteer_browser_path() {
-  cd "$REPO_ROOT" && node -e 'try { process.stdout.write(require("puppeteer").executablePath()); } catch (_) {}'
+  cd "$REPO_ROOT" && node --input-type=module -e 'try {
+    const puppeteer = await import("puppeteer");
+    process.stdout.write(await puppeteer.executablePath());
+  } catch (_) {}'
 }
 
 puppeteer_browser_ready() {
@@ -406,12 +409,12 @@ run_doctor() {
   if command -v node >/dev/null 2>&1 && [[ -f "$REPO_ROOT/package.json" ]]; then
     local browser_path
     if browser_path=$(
-      cd "$REPO_ROOT" && node <<'NODE'
-const fs = require('fs');
+      cd "$REPO_ROOT" && node --input-type=module <<'NODE'
+import fs from 'node:fs';
 let puppeteer;
 
 try {
-  puppeteer = require('puppeteer');
+  puppeteer = await import('puppeteer');
 } catch (err) {
   console.error(`puppeteer not installed: ${err.message}`);
   process.exit(1);
@@ -419,7 +422,7 @@ try {
 
 let executable;
 try {
-  executable = process.env.PUPPETEER_EXECUTABLE_PATH || puppeteer.executablePath();
+  executable = process.env.PUPPETEER_EXECUTABLE_PATH || await puppeteer.executablePath();
 } catch (err) {
   console.error(`could not resolve Puppeteer browser: ${err.message}`);
   process.exit(1);
